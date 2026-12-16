@@ -1,0 +1,2235 @@
+﻿[Anna Rose] (0:05 - 2:12)
+Welcome to Zero Knowledge. I'm your host, Anna Rose. In this podcast, we will be exploring the latest in zero knowledge research and the decentralised web, as well as new paradigms that promise to change the way we interact and transact online.
+
+
+This week, I speak with Daniel Genkin, associate professor in the School of Cybersecurity and Privacy at Georgia Tech. We discuss TEEs in detail. What they are, what they are not, how attestations work, the transition of general-purpose TEEs from being in consumer home hardware to now being almost exclusively found in data centres.
+
+
+We then walk through the attacks Daniel and his collaborators have found, as well as the methods used to discover them. We also discuss why fixes take so long to roll out, what broken actually means for a TEE, and what teams worried about post-quantum threats should think about when they choose to move sensitive work into TEEs as a stopgap. Hope you enjoy.
+
+
+Now here is my episode with Daniel Genkin, all about TEEs. Today I'm here with Daniel Genkin, associate professor in the School of Cybersecurity and Privacy at Georgia Tech. Welcome to the show, Daniel.
+
+
+[Daniel Genkin] 
+Hey, thanks for having me. 
+
+
+[Anna Rose] 
+So I'm excited for this interview because we're going to be diving into the topic of TEEs. This interview came through an introduction from Dan Boneh, and I feel like it's a timely episode since so much is happening in the world of public key cryptography and post-quantum cryptography.
+
+
+And there are a lot of teams that are talking about opting to put everything in a TEE, maybe just as a stopgap solution. And I think it might be a good time to explore what does that actually mean? And are these TEEs truly secure?
+
+
+So I know you've done a lot of work on the topic, but I think what would be good as a starting point would be if you could share with us what got you excited about working on this specific topic. Why TEEs?
+
+
+[Daniel Genkin] (2:12 - 2:53)
+Why TEEs? Oh, because it's such a radical departure on how we usually engineer systems. So since the 60s or 50s, the first emergence of an operating system, kernel is the king, root has full privilege, root is God, kernel is king.
+
+
+And everything is built on this layered stack. And TEEs is coming in from left field and saying, no, actually, we're going to put this box inside the machine. And no matter how privileged you are, you can't read into it.
+
+
+Yeah, you can't access it. And I'm like, awesome. Let's see what that does.
+
+
+[Anna Rose] (2:54 - 2:57)
+All right. When were TEEs first introduced?
+
+
+[Daniel Genkin] (2:58 - 3:01)
+Concepts date back to the early 2000s.
+
+
+[Anna Rose] (3:01 - 3:01)
+OK.
+
+
+[Daniel Genkin] (3:02 - 3:12)
+Product deployment, the first one was Intel on, it's called SGX. And that's somewhere in the 2016, 17 range.
+
+
+[Anna Rose] (3:13 - 3:18)
+Does Apple and like the iOS devices have TEEs or do they have something else?
+
+
+[Daniel Genkin] (3:18 - 3:30)
+TEEs is overloaded. When I personally say TEEs, I mean a set of features that would run arbitrary code and data and would compute whatever you desire.
+
+
+[Anna Rose] (3:30 - 3:32)
+In a private environment?
+
+
+[Daniel Genkin] (3:32 - 3:48)
+In whatever environment they aim to offer. There's various levels of privacy and various levels of integrity in whatever the guarantees are. There is a version of TEEs that I just want to do one thing and I want to do it well.
+
+
+[Anna Rose] (3:48 - 3:48)
+OK.
+
+
+[Daniel Genkin] (3:49 - 3:57)
+And I'm not general purpose and I just want to do the one operation that I've been designed to do and nothing but that one.
+
+
+[Anna Rose] (3:58 - 3:58)
+Yeah.
+
+
+[Daniel Genkin] (3:58 - 4:06)
+And in that sense, if you include those as TEEs, then TEEs have been with us since the first credit cards.
+
+
+[Anna Rose] (4:07 - 4:07)
+OK, so much longer.
+
+
+[Daniel Genkin] (4:08 - 4:17)
+If you're going to go that route, right? Again, to varying degrees of security and varying degrees of success. But they have been there since the first problem of where do I put my keys?
+
+
+[Anna Rose] (4:17 - 4:40)
+So in that case, what you're sort of describing is like the not general purpose, the very specific cases, a private environment on a computer chip has existed actually for a longer time. But if you're talking about just these general purpose black box TEEs, trusted execution environments where you can run lots of things on them, that you're saying is more like 2016 when it first emerged.
+
+
+[Daniel Genkin] (4:40 - 4:56)
+Yes. The gap is I'm going to give you a limited functionality versus the full CPU with some guarantee. The latter is what I call TEEs and that's a 2016 idea.
+
+
+The former has been with us for decades by now.
+
+
+[Anna Rose] (4:56 - 5:13)
+Then going back to my question about like iOS and like at the Apple model, I mean, I'm assuming what you're saying here is they've had this like the non-general purpose, the like very specific private environments for a long time, maybe before 2016. But do they have now today anything like a TEE?
+
+
+[Daniel Genkin] (5:13 - 5:38)
+Not that I know. OK. Not that I know.
+
+
+Not a general purpose TEE. Got it. There is the T2 chip that verifies your fingerprints and the whole stack that runs for disc encryption is also a very controlled environment.
+
+
+Likewise, Face ID and all those technologies. But that's pretty much where I believe Apple stops. I'm not a big expert on how Macs work.
+
+
+So that's what I know. Fair.
+
+
+[Anna Rose] (5:38 - 6:14)
+Let's talk about what the TEE, the general purpose version is exactly. And the one that came out in 2016, SGX. Can you describe this?
+
+
+We've never really done this on the show. We've always talked about them as just sort of like a TEE, an environment that is private. We haven't really talked about what the hardware is and exactly what kind of software is interacting with it and how.
+
+
+So can you paint a picture of like, what is an actual physical TEE? Like, what does it look like? How big is it?
+
+
+Where does it live? Can it be on like, is it on a regular computer? Is it only in a data centre?
+
+
+Right.
+
+
+[Daniel Genkin] (6:14 - 7:32)
+Let's unpack this. So TEEs used to be on clients, not servers. So think desktop, not data centre.
+
+
+And in the past five years, we've seen a change where it migrated from client to server. So now it lives in the data centre. That's in terms of like big picture hardware.
+
+
+Where would you find such a creature? Diving down into the CPU, this is a bit technical. It's essentially a memory space in which code can execute and only code in that memory space can touch that memory space.
+
+
+Okay. So that's the key difference between what a TEE is and what a regular process is. So if I were to run a process, a piece of software on your machine, the operating system can see it.
+
+
+The root user can inspect memory. That's how we traditionally design this as a layered cake where the root and the kernel and the OS is on top of the thing and it can do and can inspect and modify and change as it sees fit. What I just said is that it's a piece of memory where only code that lives in that memory can touch that memory.
+
+
+In particular, it's locked out from all the other control structures that we have.
+
+
+[Anna Rose] (7:33 - 7:35)
+Is it a separate physical box?
+
+
+[Daniel Genkin] (7:35 - 7:36)
+No.
+
+
+[Anna Rose] (7:36 - 7:41)
+It isn't. Okay. I thought if you looked at like a motherboard, you'd see the TEE.
+
+
+[Daniel Genkin] (7:41 - 8:16)
+You don't see it. No, no, it's not. People draw it as a box, but it's not.
+
+
+It's literally a set of checks inside a CPU who is allowed or not allowed to touch that memory. I see. And if you're so inclined, do we need to encrypt this memory or not?
+
+
+Do we need to allow certain operations or not? How do we move it around now that it's encrypted? But it's a set of these supports or controls around a specific region of memory.
+
+
+Okay.
+
+
+[Anna Rose] (8:17 - 8:22)
+But when you have Intel creating like SGX, is it within the Intel CPU?
+
+
+[Daniel Genkin] (8:22 - 8:22)
+Yes.
+
+
+[Anna Rose] (8:23 - 8:28)
+And they've allocated a portion of it, but maybe not physically, but like digitally, a portion of it to this?
+
+
+[Daniel Genkin] (8:28 - 8:33)
+No, not even. Not even? Not even.
+
+
+So this is a very common misconception.
+
+
+[Anna Rose] (8:33 - 8:33)
+Oh my gosh.
+
+
+[Daniel Genkin] (8:34 - 8:56)
+TEE lives everywhere and therefore nowhere. There is no, even if you put the CPU under a microscope, you can't point to a region and say that's what the TEE is. Oh.
+
+
+What there is, is a set of checks that are performed during execution about are you allowed to do this or not? And these sets of checks is what defines TEE.
+
+
+[Anna Rose] (8:56 - 8:56)
+Okay.
+
+
+[Daniel Genkin] (8:57 - 9:09)
+Now you can try to find this circuitry that does these checks and say, okay, that's my TEE. And I don't know, maybe this circuitry is actually grouped together. Probably, probably not.
+
+
+But it's just a set of control checks.
+
+
+[Anna Rose] (9:10 - 9:21)
+This is interesting to me because all of a sudden the side channel attack is way more complicated. I don't understand how you do that in that case. That's really good to know.
+
+
+Again, general purpose TEEs. Yes.
+
+
+[Daniel Genkin] (9:21 - 9:25)
+If we were talking about the small TEEs there, you can point to a chip that does the one thing.
+
+
+[Anna Rose] (9:26 - 9:33)
+Okay. I feel like that must be where some of the mix-up comes. Is it a certain percentage of the CPU that's allocated to this?
+
+
+[Daniel Genkin] (9:33 - 9:43)
+Again, the checks. It's just the checks. It's just checks.
+
+
+It's just checks of like, are you allowed to, who are you? Yeah. And are you allowed to do this to that memory?
+
+
+[Anna Rose] (9:43 - 9:48)
+But is there anything special about that CPU then that allows it to do this? Like, why couldn't you then?
+
+
+[Daniel Genkin] (9:48 - 9:49)
+It has these checks in hardware.
+
+
+[Anna Rose] (9:49 - 9:53)
+In hardware. Okay. What does that mean then, a check in hardware?
+
+
+[Daniel Genkin] (9:54 - 10:56)
+So CPUs, we think about them as just hardware running software. They're not. They're not.
+
+
+There is a set of gates that we call the hardware and a set of memory elements that we'll call the hard. Then there is an additional layer that is called the microcode. Mm-hmm.
+
+
+Which is basically functionality inside the CPU that is run on some implementation of whatever Intel decided they're going to express instructions. And then if you were to talk to a hardware person, you would say, that's the CPU. Ah.
+
+
+But it's not, right? Because when you unpeel this onion, what you get is a microcode and then you get hardware. Okay.
+
+
+So TEE lives, most of it lives in microcode. Okay. And it's code.
+
+
+It's just code written in some internal language that when you perform an instruction, this code tries to understand, is this instruction something you're allowed to do? And on what?
+
+
+[Anna Rose] (10:57 - 11:01)
+Is the microcode, the microcode is not a physical, there's no wires of microcode.
+
+
+[Daniel Genkin] (11:01 - 11:01)
+No.
+
+
+[Anna Rose] (11:01 - 11:02)
+It's just code.
+
+
+[Daniel Genkin] (11:02 - 11:03)
+It's just code.
+
+
+[Anna Rose] (11:03 - 11:04)
+What language?
+
+
+[Daniel Genkin] (11:04 - 11:05)
+I don't know.
+
+
+[Anna Rose] (11:05 - 11:08)
+You don't know. This is the internal hardware.
+
+
+[Daniel Genkin] (11:08 - 11:37)
+It's internal to Intel. Got it. Or to AMD.
+
+
+All major CPUs have their instructions described in microcode because they're too complicated to route out in hardware. We've gone to that state. We've gone to that.
+
+
+So there is a minimal hardware engine that executes microcode. The microcode essentially monitors software execution and breaks down complex software instructions to microinstructions.
+
+
+[Anna Rose] (11:37 - 11:40)
+Wow. Yeah. So it can be understood by the actual physical hardware.
+
+
+[Daniel Genkin] (11:41 - 11:41)
+Hardware.
+
+
+[Anna Rose] (11:41 - 11:42)
+Crazy.
+
+
+[Daniel Genkin] (11:42 - 11:55)
+And that microcode is the thing that basically gives you this abstraction that we call a TEE because that microcode will simply refuse to do certain things that are not according to the access control policies of the TEE.
+
+
+[Anna Rose] (11:56 - 12:10)
+Is there any similarity here between like the languages that people use to work with GPUs where they're like using it to sort of directly interface with the hardware? Something like CUDA or CUDA is a higher level language.
+
+
+[Daniel Genkin] (12:10 - 12:33)
+CUDA is a higher level language. Yeah. CUDA is the equivalent of assembly.
+
+
+OK. OK. That's not what we're talking about.
+
+
+Microcode is this thing in between that nobody ever sees. It's not like you can't even compile to microcode. You can't see microcode.
+
+
+The CPU will take a microcode update. OK. Signed and encrypted by Intel.
+
+
+So you can't even look at that.
+
+
+[Anna Rose] (12:34 - 12:34)
+Oh, wow.
+
+
+[Daniel Genkin] (12:34 - 12:52)
+Again, I'm using Intel here as an example. AMD has the same. Apple has the same.
+
+
+All modern high powered chips have microcode. Got it. And the microcode is essentially implementing that logic of what a TEE is.
+
+
+It implements a whole bunch of things, including that.
+
+
+[Anna Rose] (12:52 - 13:08)
+When you sort of the second part of this question is about the software that interacts with that hardware. So like if you want to write something into the TEE, this idea that you have things in the TEE that are not touching anything else. Are you using a special language to interface directly with the microcode?
+
+
+[Daniel Genkin] (13:09 - 13:09)
+No. No.
+
+
+[Anna Rose] (13:10 - 13:11)
+You're still assembly.
+
+
+[Daniel Genkin] (13:13 - 13:48)
+You're still assembly. Nobody talks to microcode directly. OK.
+
+
+The ISA, what's known as instruction set architecture. Yeah. Is the CPU's interface to the outside world.
+
+
+When I say CPU, that's microcode included. OK. Now there are extensions of the ISA to support instructions that TEE needs to do.
+
+
+But so now we have new assembly instructions to support TEEs. And then from there, if you're a client part, if you're a desktop, back in 2016 land, Intel would provide you a C++ library.
+
+
+[Anna Rose] (13:49 - 13:49)
+OK.
+
+
+[Daniel Genkin] (13:49 - 14:00)
+That you can interface with the TEE like that. These days, the modern approach is that the hypervisor interfaces with the TEEs and it's all running a virtual machine.
+
+
+[Anna Rose] (14:00 - 14:01)
+Hypervisor.
+
+
+[Daniel Genkin] (14:01 - 14:06)
+Yes. The thing that emulates virtual machines on a server.
+
+
+[Anna Rose] (14:06 - 14:06)
+OK.
+
+
+[Daniel Genkin] (14:06 - 14:18)
+Because remember, TEEs moved from client to server. Oh, yes. And in that process, we stopped talking about enclaves as much and started talking about confidential virtual machines.
+
+
+[Anna Rose] (14:18 - 14:22)
+I see. So should we think of a TEE as a VM then?
+
+
+[Daniel Genkin] (14:22 - 14:23)
+Basically, yes.
+
+
+[Anna Rose] (14:23 - 14:23)
+OK.
+
+
+[Daniel Genkin] (14:24 - 14:37)
+A modern TEE is just a virtual machine with an additional set of checks that says, hypervisor, don't read me. Don't write to me. Don't touch me.
+
+
+Leave me alone and just give me the quality of service to execute.
+
+
+[Anna Rose] (14:37 - 14:47)
+Wow. Does the hypervisor get this instruction not to touch it except for when you want to interact with it? Like, are you interacting with it through this hypervisor?
+
+
+[Daniel Genkin] (14:48 - 15:08)
+No, you're running a virtual machine. You're just running a virtual machine. You're running a virtual machine.
+
+
+The CPU knows it's a confidential virtual machine. That's the modern term. So the moment we set a confidential virtual machine or CVM, then what's going to happen is that the CVM is allowed to modify the state of itself.
+
+
+[Anna Rose] (15:08 - 15:08)
+OK.
+
+
+[Daniel Genkin] (15:09 - 15:15)
+But the hypervisor, if and when he's going to try to modify the state of the CVM, is going to get denied.
+
+
+[Anna Rose] (15:15 - 15:16)
+OK.
+
+
+[Daniel Genkin] (15:16 - 15:22)
+As opposed to a normal VM that doesn't have the C, where hypervisor is king. Hypervisor can do whatever.
+
+
+[Anna Rose] (15:22 - 15:24)
+It's root, basically. Again. OK.
+
+
+[Daniel Genkin] (15:24 - 15:24)
+Yes.
+
+
+[Anna Rose] (15:25 - 15:36)
+But see, I'm still not clear on what can you use to write into the TEE? What is your... So you sort of said in the past it was the C++ libraries.
+
+
+But like, what do you use now?
+
+
+[Daniel Genkin] (15:36 - 15:43)
+These days, you just give a VM image that boots. It's just a virtual machine. And you can put whatever you want on it.
+
+
+Whatever you want.
+
+
+[Anna Rose] (15:44 - 15:46)
+So you would... But would you run, like, Linux on that? Yeah.
+
+
+[Daniel Genkin] (15:47 - 15:49)
+Yes, you would. And that's the beauty of the whole thing.
+
+
+[Anna Rose] (15:49 - 15:51)
+I didn't realise it was built like that.
+
+
+[Daniel Genkin] (15:51 - 16:23)
+So it used to be the case where you need folks that are very intimate with the TEE interface, because they're going to write you an enclave. And now if you have this complicated software stack, you have to separate what's sensitive and what's not and put the sensitive thing in the enclave and the non-sensitive things outside the enclave. And now we have this, how do these communicate?
+
+
+How do you talk to an enclave? How do you get things into an enclave? How do you get things out of the enclave?
+
+
+The enclave was limited in its capabilities. That was the mess of 2016 until roughly 2021.
+
+
+[Anna Rose] (16:23 - 16:24)
+Yeah.
+
+
+[Daniel Genkin] (16:24 - 16:34)
+Where TEEs basically migrated to servers. And now it's like, all right, here's your virtual machine. Run it over the TEE.
+
+
+Install Linux. You now have confidential Linux. Enjoy.
+
+
+[Anna Rose] (16:35 - 16:37)
+But do you then, do you SSH into it?
+
+
+[Daniel Genkin] (16:37 - 16:42)
+Yes, you do. Really? Yeah.
+
+
+Oh. It's just a virtual machine.
+
+
+[Anna Rose] (16:42 - 16:43)
+Okay.
+
+
+[Daniel Genkin] (16:43 - 16:55)
+Now, you might want to disable SSH into it because it might not be such a good idea to leave SSH open given what's about to transpire into that machine. But how do you think you install Linux on that machine? You SSH into it.
+
+
+[Anna Rose] (16:55 - 17:10)
+Wow. This is actually interesting to me that there's no other channel that's been developed specifically for these private places. I guess you, there is no need?
+
+
+There's no need. But couldn't there be like something monitoring that sort of space? I guess you don't care because the computation is happening within the TEE.
+
+
+[Daniel Genkin] (17:11 - 17:20)
+Within the TEE. And you can decide that you want to put a firewall inside a TEE to monitor what comes in and what comes out. But why would you need more?
+
+
+[Anna Rose] (17:20 - 17:30)
+Crazy. Okay. This is really helpful.
+
+
+Thank you so much, Daniel, for walking through this. I clearly had some very clear misconceptions about TEEs. I really thought...
+
+
+[Daniel Genkin] (17:30 - 17:31)
+People draw it as a box, right?
+
+
+[Anna Rose] (17:31 - 17:31)
+I know.
+
+
+[Daniel Genkin] (17:31 - 17:33)
+I thought it was a box.
+
+
+[Anna Rose] (17:34 - 18:04)
+No, it's not a box. I thought it was like a separate part of the motherboard. I thought it was like away from other things.
+
+
+That's crazy. Okay, let's talk now about the work you do on TEEs. You, as far as I've seen, have a lot of research papers coming out about breaking TEEs.
+
+
+I'm putting some quotes here because I don't know what level breaking always means. But it almost looks like you're breaking something every year for the last like five, six years. So tell me kind of what are you doing?
+
+
+Maybe even go back to earlier. What were you doing to break TEEs? And what do you do now?
+
+
+[Daniel Genkin] (18:05 - 18:47)
+So I've been fortunate. Yes, there is a lot of work coming out. There's a lot of work that happened.
+
+
+I've been very, very lucky to have a good set of people around me to be able to do this work. So the way that you need to think about it is because TEE is this addition to what is a very different threat model, right? It's a departure from root is king.
+
+
+So the amount of checks you need to do when you depart from that model, it's not easy to map them out because everything has been built in the past six decades of computer engineering as a pyramid where root is on top. Yeah. And now you're saying we're going to still have the pyramid, but we're also going to have this box to the side.
+
+
+[Anna Rose] (18:47 - 18:47)
+Yeah.
+
+
+[Daniel Genkin] (18:47 - 18:53)
+Which is why people draw it as a box that does not obey the regular permissioning and access control structure.
+
+
+[Anna Rose] (18:53 - 18:54)
+Yeah.
+
+
+[Daniel Genkin] (18:54 - 19:10)
+And it becomes hard because what does it mean? Like what should I allow and what should I not? Because we're still relying on the normal permissioning structure to provide resources.
+
+
+So for example, root should not be able to read the TEE.
+
+
+[Anna Rose] (19:10 - 19:11)
+Yep.
+
+
+[Daniel Genkin] (19:11 - 19:38)
+We've agreed on that privacy, right? But for functionality reasons, we need root to be able to manage the TEE's memory and to move it around. So now I have to give you an interface that would allow me to manage the TEE's virtual memory without reading it.
+
+
+So not easy. Another example is root is still used or the normal processing structure or the kernel is still used to schedule TEEs.
+
+
+[Anna Rose] (19:38 - 19:39)
+Okay.
+
+
+[Daniel Genkin] (19:39 - 19:55)
+Because load management on the server is still done by the kernel. So now what I need to do is I need to be able to schedule TEE execution as root or as the hypervisor without knowing what I'm running.
+
+
+[Anna Rose] (19:55 - 19:55)
+Wow.
+
+
+[Daniel Genkin] (19:55 - 20:01)
+So the engineering challenges explode really, really quickly.
+
+
+[Anna Rose] (20:01 - 20:16)
+Yeah. Why didn't they just make it a separate thing though? Like now that you're describing it, I'm like, why would you overcomplicate it?
+
+
+Why not create an environment with its own kernel, its own like all of those things just specific for the private area?
+
+
+[Daniel Genkin] (20:16 - 20:20)
+So the reason for that is because I don't want to give you another CPU.
+
+
+[Anna Rose] (20:20 - 20:20)
+Okay.
+
+
+[Daniel Genkin] (20:20 - 20:32)
+The whole premise here is that you buy a CPU and you get the performance of the entire CPU with the confidential VMs, right? It's not that I can give you a dedicated CPU just for that.
+
+
+[Anna Rose] (20:33 - 20:45)
+Okay. Do you think some setups though would have that? Like are there people who just create their own, they're going to custom do it or like maybe government stuff where they would just have some unit that is just purely private?
+
+
+[Daniel Genkin] (20:45 - 20:47)
+But still, right? Somebody has to manage resources.
+
+
+[Anna Rose] (20:47 - 20:48)
+Okay.
+
+
+[Daniel Genkin] (20:48 - 20:50)
+Right. Somebody has to schedule jobs.
+
+
+[Anna Rose] (20:50 - 20:54)
+But couldn't it just have its own kernel? Like if you had its own CPU, like if you made a separate CPU.
+
+
+[Daniel Genkin] (20:55 - 21:33)
+So you can declare your entire CPU to be a TEE. A TEE, I can assume that's what it would be. You're very quickly going down that route, right?
+
+
+You can declare that this CPU is now a TEE. It's going to manage itself. Yeah.
+
+
+And in some sense, you broke a bunch of applications where the whole idea is we're going to run it on the cloud, right? And more of all the other non-confidential VMs. You still need mechanisms for attestation and for understanding what runs there. And even that is not an easy feat.
+
+
+Even if you were to like simplify the problem and say, well, this CPU is a TEE. Okay. Well, this CPU runs two confidential VMs and they don't trust each other.
+
+
+[Anna Rose] (21:34 - 21:36)
+So now we have.
+
+
+[Daniel Genkin] (21:40 - 21:58)
+Okay. And then because they don't trust each other. Okay.
+
+
+Who's going to manage resources for both of them? Hello. The hypervisor came back.
+
+
+Oh, yeah. Okay. And now or the kernel.
+
+
+Fine. Right. So now you have two entities that don't like each other.
+
+
+A kernel or a hypervisor that is managing these two entities. All three of them don't trust each other.
+
+
+[Anna Rose] (21:58 - 21:59)
+Yeah.
+
+
+[Daniel Genkin] (21:59 - 22:01)
+And you're back exactly where you started.
+
+
+[Anna Rose] (22:01 - 22:10)
+Okay. So this is why it's built the way it is. You just mentioned attestations.
+
+
+Have we kind of described those already? Are they in?
+
+
+[Daniel Genkin] (22:10 - 22:12)
+No. So we haven't talked about attestation at all.
+
+
+[Anna Rose] (22:12 - 22:18)
+Okay. Maybe we should and then we should talk about the breaks that you're doing. I want to understand the full picture of what these things are.
+
+
+[Daniel Genkin] (22:19 - 22:27)
+So the one magic about these is that I can prove to you over a network that whatever is about to happen here will happen inside a TEE.
+
+
+[Anna Rose] (22:28 - 22:28)
+Okay.
+
+
+[Daniel Genkin] (22:28 - 22:39)
+So that you have established a secure channel using your favourite key exchange protocol with a VM that is on the other side running inside a TEE. Okay. And that's what's called attestation.
+
+
+[Anna Rose] (22:40 - 22:40)
+I see.
+
+
+[Daniel Genkin] (22:40 - 23:18)
+So the CPU provides this service again through microcode that is then exposed as assembly instructions that are then exposed to the hypervisor that what it will do, it will take down a VM, hash it. Okay. Add there the CPU's identity, the CPU's version of the microcode, the CPU's firmware, and give you a signature with the key inside the CPU that you can then verify with your attestation provider, usually AMD or Intel, that this is a genuine CPU that they are willing to vouch for.
+
+
+[Anna Rose] (23:18 - 23:26)
+So they're sending you a hash with this other information as well included and you have some sort of checking software on your side that's saying...
+
+
+[Daniel Genkin] (23:26 - 23:32)
+They just give you ECDSA signatures on that thing and then you verify the signature with the Intel private key.[a]
+
+
+[Anna Rose] (23:32 - 23:38)
+And is this for every, like how often are you doing this? Are you just doing this to access it? Are you doing it every time you deploy something?
+
+
+[Daniel Genkin] (23:38 - 23:54)
+That's a choice. Now that's your developer's choice. So for sure when you start the service.
+
+
+Now, do you do this every time you send data to the service? Do you do this every time your client logs into the service? It's a choice.
+
+
+[Anna Rose] (23:55 - 24:12)
+Okay, now let's circle back to the breaks that you're finding. Maybe go back in time to when you first started doing this. Were you already working with TEEs in 2015, 2016 when they first came out?
+
+
+Did you start breaking them later? And how did you break them then? And has that changed?
+
+
+[Daniel Genkin] (24:13 - 24:44)
+So when you have such a radical departure on how we do engineering, choices that seem harmless at first turns out to have consequences. And that's the interesting part, right? So let's say that you have a side channel attack.
+
+
+Then the side channel attack, let's go back to the classic world of pre-Spectre and Meltdown 2016, right? Life is happy. We just have access pattern attacks.
+
+
+Basically cache attacks that would leak the memory access patterns of processes.
+
+
+[Anna Rose] (24:45 - 24:58)
+I see. The side channel attack, as I've always envisioned it, is always like you're listening from the outside of something happening for like little energy spikes or some indicator that you can then build patterns around. And it can help you identify what's happening inside.
+
+
+[Daniel Genkin] (24:58 - 25:15)
+Yes, that is exactly it. And so in this case, it's memory access patterns or changing in timings. That let you, it's these murmurs, right?
+
+
+That let you identify what's going on. Now, if we're to use the murmur analogy, you don't hear very clearly, right? It murmurs.
+
+
+[Anna Rose] (25:16 - 25:16)
+Yeah.
+
+
+[Daniel Genkin] (25:16 - 25:32)
+And sometimes you miss data. So in a traditional side channel situation where the hypervisor is trusted or the kernel is trusted, right? And you're just a process trying to attack your fellow process.
+
+
+If you missed it and you blinked it, it's gone.
+
+
+[Anna Rose] (25:32 - 25:32)
+Okay.
+
+
+[Daniel Genkin] (25:32 - 25:48)
+Now let's talk about the TEE situation. Well, the hypervisor is not trusted or the kernel is not trusted. The kernel is relied upon to provide execution timings.
+
+
+Okay, you missed it. Okay, go again. Reschedule again.
+
+
+[Anna Rose] (25:49 - 25:49)
+Okay.
+
+
+[Daniel Genkin] (25:50 - 25:52)
+It's a completely valid move now.
+
+
+[Anna Rose] (25:52 - 26:00)
+Yeah. Is that how you attack them then? It's because you can still control the kernel.
+
+
+You can get it to replay things in case you missed anything.
+
+
+[Daniel Genkin] (26:00 - 26:15)
+It's one of the vectors. It's one of the tricks up your sleeve. Cool.
+
+
+And turns out that when you do such a radical change in engineering, you get a lot of tricks up your sleeve immediately. And that's what makes it fun.
+
+
+[Anna Rose] (26:15 - 26:15)
+Yeah.
+
+
+[Daniel Genkin] (26:15 - 26:38)
+Because circumstances that seem benign in any usual way of thinking, started from the kernel would never do that to why would the kernel do that? Yeah. Now ends up with, oh, I have a very good reason why this will be like that.
+
+
+Yeah, cool. And by the way, if you crashed, you get to try again. Yeah.
+
+
+Because the kernel controls execution.
+
+
+[Anna Rose] (26:39 - 26:43)
+Okay. And that is public and controllable if you have control over the machine.
+
+
+[Daniel Genkin] (26:43 - 26:43)
+Yeah.
+
+
+[Anna Rose] (26:44 - 26:50)
+So that's one attack. Is that an attack that already started when you were working on it in 2015-16? Or 16-17, rather, when it first came out?
+
+
+[Daniel Genkin] (26:50 - 28:07)
+So that's what's called controlled channel. It's not mine. I was, embarrassing to admit, late to the party on attacking TEEs because I was busy with other things.
+
+
+This is, but this is the first example of benign choices have consequences, like real consequences now. Turns out that if you have some slight weakness in your encryption library, right? Let's say that you have some slight leakage of something.
+
+
+Well, if I can't catch it in the normal model without a TEE, the easiest thing to do for me as an attacker to break the library is to put it in a TEE. I control execution. Oh.
+
+
+So any side channel is being made sort of worse when it comes to TEEs. Oh, wow. And you wouldn't expect it, right?
+
+
+Like when you think about this and the amount of relatively harmless decisions that now start having real engineering consequences and trade-offs becomes unbelievable. And that's what makes it fun. That's what makes it nice.
+
+
+The other side of that coin is the kernel can be bad. Yeah. And if the kernel is bad because it's not trusted, but still has all these capabilities that are usually reserved to only trusted parties, what can you do?
+
+
+[Anna Rose] (28:08 - 28:11)
+Okay. And are you speaking, what can you do as an attacker?
+
+
+[Daniel Genkin] (28:11 - 28:30)
+As an attacker. Okay. As an attacker, as an attacker.
+
+
+Got it. It turns out quite a lot. Oh, nice.
+
+
+That's what makes side channels and TEEs so exciting because all these decisions of things that the kernel can do to provide services, they seem benign when you first look at them.
+
+
+[Anna Rose] (28:30 - 28:33)
+And they were designed before a TEE was introduced, right?
+
+
+[Daniel Genkin] (28:33 - 29:04)
+And they were designed before TEEs were introduced. Yeah. But now they have consequences.
+
+
+So what are that set of decisions and what is the consequence of every such decision that is exactly the fruitful research point for side channel attackers? And then from a defensive perspective, maybe we need a more nuanced version of the decision because we're going to try to strike a slightly different balance between performance and security, given that what we now trust is different, given that our trusted computing base is different.
+
+
+[Anna Rose] (29:05 - 29:12)
+Can you give me any other examples like the kernel scheduling, but are there other things that are also happening in the CPU that you can use?
+
+
+[Daniel Genkin] (29:12 - 30:04)
+Yeah. So here's an example that actually led to Foreshadow, one of the first major breaches of TEE. So it turns out that on certain Intel CPUs circa 2019, there is a bug that if translation of virtual to physical addresses fails for some reason, then the CPU will speculate forward and would give you a value that is not yours.
+
+
+It's a bug, right? And I said, look, I described this thing. It's called, it's somewhere between Foreshadow and microarchitectural data sampling.
+
+
+This description, it's a bit vague, right? But look, I described this thing. I never said the word TEE.
+
+
+It sounds completely unrelated.
+
+
+[Anna Rose] (30:04 - 30:07)
+Yeah. It's just like a bug in the CPU.
+
+
+[Daniel Genkin] (30:07 - 30:17)
+It's a bug in the CPU that has consequences beyond TEEs on operating system security, because if you get values that are not yours, that's kind of like not cool.
+
+
+[Anna Rose] (30:17 - 30:18)
+Yeah.
+
+
+[Daniel Genkin] (30:18 - 30:35)
+Okay. But let's look at this bug from a TEE lens. Okay.
+
+
+What happens if the kernel that is responsible for mapping virtual addresses to physical addresses takes a virtual address and maps it into a physical address where the TEE lives?
+
+
+[Anna Rose] (30:36 - 30:40)
+But wait, how does the TEE have a physical address? Isn't it just a VM?
+
+
+[Daniel Genkin] (30:41 - 30:59)
+Yeah, well, where do VMs live? They live in the same memory that everybody else lives. And it's the execution core that does the checks.
+
+
+Are you allowed to touch that memory? Okay. And we just said that the bug means that these checks are not completely sound.
+
+
+That's why we have a bug.
+
+
+[Anna Rose] (30:59 - 31:05)
+Okay. But how would you ever extrapolate anything from that? Like, so what if it gives you a weird other number?
+
+
+[Daniel Genkin] (31:05 - 31:22)
+So here's how I can make it significantly worse when it comes to TEEs. Yeah. First thing is that this now malicious hypervisor kernel is going to map TEE memory into that virtual address.
+
+
+Okay. That's a play that you can do because the kernel is malicious.
+
+
+[Anna Rose] (31:22 - 31:26)
+And is it always going to do the same thing, then? It will always give you the same numbers? So like if it...
+
+
+[Daniel Genkin] (31:26 - 31:41)
+And if it doesn't, then you can get to try again because of the previous capability we described of controlling timing. Okay. So now you keep trying and getting what you want out of it.
+
+
+And if you got some noise, that is not what you expect. Just try again.
+
+
+[Anna Rose] (31:42 - 31:42)
+Yeah.
+
+
+[Daniel Genkin] (31:42 - 31:53)
+And it made the channel that is incredibly noisy because of some weird bug in corner case from an event that happens almost never to an event that happens almost always.
+
+
+[Anna Rose] (31:53 - 32:13)
+Whoa. In 2019, when you're talking about this one, like you're getting these little tiny bits of information. You don't at the time have LLMs to like go through all of this information.
+
+
+How are you doing that? Like how do you take those little points and like build a model or show that you actually know something about what's happening inside?
+
+
+[Daniel Genkin] (32:13 - 32:17)
+Careful deductions. So LLMs are not good at this.
+
+
+[Anna Rose] (32:17 - 32:17)
+Okay.
+
+
+[Daniel Genkin] (32:18 - 32:18)
+They're still not.
+
+
+[Anna Rose] (32:19 - 32:19)
+Oh, wow.
+
+
+[Daniel Genkin] (32:19 - 32:40)
+It's careful deductions of what you think is going on with careful experimentation to rule out hypotheses. I see. So it's you're getting something.
+
+
+You don't understand what you're looking at. Okay. You make a hypothesis about what this can be.
+
+
+You design an experiment that will either rule out or confirm your hypothesis.
+
+
+[Anna Rose] (32:40 - 32:40)
+Yeah.
+
+
+[Daniel Genkin] (32:40 - 33:08)
+You run the experiment. Of course, with our luck, this experiment is going to point to a third thing that makes no sense. So then you repeat the whole process.
+
+
+Eventually, right, you will reach some sort of an approximation of what's going on. And with that approximation, you can start doing things. Now, remember, we don't operate in a vacuum.
+
+
+It's not that I sit down and I discover and I decide that today I'm going to discover a vulnerability.
+
+
+[Anna Rose] (33:08 - 33:09)
+Yeah.
+
+
+[Daniel Genkin] (33:09 - 33:23)
+Right. There's a lot of experimentation that is happening. There is a lot of experience from prior projects that's already in.
+
+
+So that is we have a mental model about what the CPU will and will not do and under which conditions.
+
+
+[Anna Rose] (33:24 - 33:28)
+In that case, though, was the bug discovered first and then you applied that to TEEs?
+
+
+[Daniel Genkin] (33:28 - 33:50)
+So we discovered the bug as part of a completely different set of research that was about operating system security. Right. And now that you have the primitive, you know, because you've done it before.
+
+
+Yeah. That if you also add the malicious kernel, then a small issue became much worse as far as TEEs are concerned.
+
+
+[Anna Rose] (33:50 - 34:01)
+Cool. All right. Are there other ways that you've done?
+
+
+There's plenty. This is so crazy, though. But is that often how it works is that you find a bug just in the CPU and then apply it to TEEs?
+
+
+[Daniel Genkin] (34:01 - 34:01)
+Yes.
+
+
+[Anna Rose] (34:01 - 34:09)
+Or do you sometimes find? Yes. Okay.
+
+
+Is it always a bug? Like, is it always a mistake or is it sometimes just like a phenomenon of how the TEEs designed?
+
+
+[Daniel Genkin] (34:09 - 34:42)
+So here's a decent example. So you might have seen TEE.fail, our latest toy when it comes to breaking TEEs. So there was a decision made when TEEs moved from desktops to servers.
+
+
+To deprecate the notion of enclaves and to move to VMs. Yeah. And to also support a large amount of memory that you can put inside a TEE. So that decision meant that encryption, memory encryption was weakened.
+
+
+For mainly performance reasons.
+
+
+[Anna Rose] (34:43 - 34:47)
+Okay. And by weakened, what do you mean? Is it less bytes?
+
+
+Is it less?
+
+
+[Daniel Genkin] (34:47 - 34:56)
+No. So we used to have AES in GCM mode. Okay.
+
+
+And now we have AES in XTS mode, which is basically deterministic encryption.
+
+
+[Anna Rose] (34:57 - 34:57)
+Okay.
+
+
+[Daniel Genkin] (34:58 - 35:02)
+There are no nonces. There are no nonces. Because there's no place to store the nonce.
+
+
+[Anna Rose] (35:03 - 35:05)
+Oh, I see. This makes it weaker.
+
+
+[Daniel Genkin] (35:05 - 35:24)
+This makes it weaker because when two... So usually if you encrypt the same plaintext twice, you should be getting two different answers. Deterministic encryption means the same thing in, the same thing out.
+
+
+Okay. So if I see the two value, if I meet two values that are the same, I know that the corresponding plaintexts are the same.
+
+
+[Anna Rose] (35:24 - 35:28)
+I see. And this was a decision as they were making the TEE.
+
+
+[Daniel Genkin] (35:28 - 35:29)
+It was a decision.
+
+
+[Anna Rose] (35:29 - 35:30)
+Just about the TEE.
+
+
+[Daniel Genkin] (35:30 - 36:17)
+Okay. It was a design decision. It's not a CPU bug.
+
+
+It's a decision. And I can see where the decision is coming from because if I need to encrypt 128 megabytes of memory, that's one challenge to maintain adequate performance metrics. When I need to encrypt one terabyte of memory, that's a completely different scale of problems.
+
+
+And remember the allure of TEEs is that we're going to give you near-native performance with all this security, right? Yeah, yeah. So that was a decision.
+
+
+And that decision has consequences. So the decision was that this weakens encryption when it comes to memory. But we're going to rely on physical security of the servers because it lives in the cloud.
+
+
+[Anna Rose] (36:17 - 36:17)
+Yeah.
+
+
+[Daniel Genkin] (36:18 - 36:22)
+That performing memory bus interposition is not going to be that easy.
+
+
+[Anna Rose] (36:23 - 36:40)
+But if the hacks and the break-ins and the ways that things are being discovered, like in this case, would the actual attack happen more like on a digital way or would it happen physically? They talk about the physical space that they're in.
+
+
+[Daniel Genkin] (36:40 - 37:22)
+So here's an example of a physical attack on TEEs. Oh, wow. That became significantly simpler because of weakened encryption.
+
+
+And that's exactly what we showed in our TEE.fail paper. Oh, wow. That most TEEs now use deterministic encryption just because of the challenge of encrypting that amount of memory.
+
+
+And it turns out that building a physical interposer that's going to sit between the CPU and memory is also doable rather cheaply. You can do it in your kitchen with a thousand dollars. And the combination of the two now, again, has very significant consequences because people are used to thinking that this is hard.
+
+
+One is because memory is encrypted and two, because the equipment is expensive.
+
+
+[Anna Rose] (37:23 - 37:25)
+And it's in a location where it'd be hard to access.
+
+
+[Daniel Genkin] (37:25 - 37:40)
+So the location is still left, right? The location is still left. I still need to access the location to do something, right?
+
+
+Yeah. But when you're saying, well, we have TEEs to protect against the operator, the operator trivially has access to that location.
+
+
+[Anna Rose] (37:40 - 37:43)
+Yeah. Like the data centre operator.
+
+
+[Daniel Genkin] (37:43 - 37:44)
+The data centre. Yes.
+
+
+[Anna Rose] (37:44 - 37:44)
+Yes.
+
+
+[Daniel Genkin] (37:45 - 37:51)
+So you kind of lost your, right, you had three promises and somehow you ended up losing all three.
+
+
+[Anna Rose] (37:52 - 38:09)
+Oh, my gosh. But wait, I want to understand how you physically, because now you're going, the earlier examples to me were not physical side channel, right? They were like, you were affecting the kernel.
+
+
+You were, well, it's the other one. You were. Mapping memory.
+
+
+You were managing time.
+
+
+[Daniel Genkin] (38:09 - 38:10)
+Remapping memory.
+
+
+[Anna Rose] (38:10 - 38:26)
+Exactly. So that was much more of like a digital attack. And then, but what you're talking about here is like a physical attack.
+
+
+So just, just so I'm clear, like, is you mean like if you were sitting next to the machine with some sort of tool you could access. You could figure out what was happening.
+
+
+[Daniel Genkin] (38:26 - 38:33)
+You physically plug a thing into a TEE, into the memory bus. Wow. It sucks out data.
+
+
+[Anna Rose] (38:33 - 38:35)
+To do this, you have to break the encryption.
+
+
+[Daniel Genkin] (38:35 - 38:37)
+Which is not hard because it's weakened.
+
+
+[Anna Rose] (38:37 - 38:42)
+Okay. But it's not, it's not super easy. Like, do you have to pay to break it?
+
+
+Like, how do you?
+
+
+[Daniel Genkin] (38:42 - 38:46)
+No. So it turns out that this leakage of, because it's deterministic.
+
+
+[Anna Rose] (38:47 - 38:47)
+Yeah.
+
+
+[Daniel Genkin] (38:47 - 38:50)
+When two values are the same, you get the same result out.
+
+
+[Anna Rose] (38:50 - 38:55)
+And so you can always test it. If you had access to all of it, you could test what it's actually doing.
+
+
+[Daniel Genkin] (38:55 - 39:09)
+And now testing it like that is kind of hard because the value space is too big. Yeah. But turns out that, so what you really want to steal from a TEE is the attestation key.
+
+
+Oh, so it's just one thing you're looking for. Because once I have an attestation key.
+
+
+[Anna Rose] (39:10 - 39:10)
+Yeah.
+
+
+[Daniel Genkin] (39:10 - 39:16)
+I can generate my own emulator that is going to perfectly emulate the TEE.
+
+
+[Anna Rose] (39:17 - 39:22)
+But wait, doesn't the, if you have the attestation key, is that the key that they've given you to check?
+
+
+[Daniel Genkin] (39:22 - 39:25)
+Yes, that's the key that is used to sign that the CPU is genuine.
+
+
+[Anna Rose] (39:25 - 39:33)
+Isn't the only thing then that could happen is like you could replace, like somebody thinks they're interfacing with a certain TEE and you put a different TEE in their face?
+
+
+[Daniel Genkin] (39:33 - 39:39)
+No, and the interface was not, they do not interface with the TEE. They interface with me.
+
+
+[Anna Rose] (39:39 - 39:45)
+Yeah. Okay. But you're putting yourself, so it's like you've redirected them to talk to you and send all the stuff to you.
+
+
+[Daniel Genkin] (39:45 - 39:47)
+Yes. Yeah. But that's good enough.
+
+
+[Anna Rose] (39:48 - 39:49)
+Yeah. It's an attack.
+
+
+[Daniel Genkin] (39:49 - 39:53)
+Right. Because they're giving me everything they would give to a TEE. True.
+
+
+[Anna Rose] (39:53 - 40:08)
+True. Okay. So you're able to break the encryption as long as you have, I mean, you have to have this unit yourself to be able to test internally what's happening and then check what's coming out the other side.
+
+
+Yes. On the memory front. And then you talked about adding a wall between the memory and the CPU.
+
+
+[Daniel Genkin] (40:08 - 40:12)
+No. So you put a component between the memory and the CPU.
+
+
+[Anna Rose] (40:13 - 40:13)
+Physically.
+
+
+[Daniel Genkin] (40:14 - 40:14)
+Physically.
+
+
+[Anna Rose] (40:15 - 40:16)
+Oh, like you as the hacker, the attacker.
+
+
+[Daniel Genkin] (40:16 - 40:17)
+The hacker, yes. Oh, okay.
+
+
+[Anna Rose] (40:17 - 40:18)
+I see. Okay.
+
+
+[Daniel Genkin] (40:18 - 40:30)
+That is going to let you see what is being encrypted. Wow. And that tells you, because encryption is deterministic, that tells you when two values are the same.
+
+
+[Anna Rose] (40:31 - 40:31)
+Okay.
+
+
+[Daniel Genkin] (40:32 - 40:51)
+Which, again, sounds benign until I were to tell you that if you're trying to do ECDSA on top of that leakage, the algorithm breaks. Why? Because ECDSA, the signature algorithm, because I now get to observe much more state.
+
+
+I don't only observe the signature, I observe this process of generating the signature.
+
+
+[Anna Rose] (40:51 - 40:51)
+Okay.
+
+
+[Daniel Genkin] (40:51 - 40:59)
+With all the juicy intermediate values. I don't see the values directly, but I do see when two values are the same.
+
+
+[Anna Rose] (40:59 - 41:08)
+Okay. And that's enough. So you can look inside the actual encryption at that point.
+
+
+Yeah. You can see how it's being encrypted. And so then you can replicate it.
+
+
+[Daniel Genkin] (41:08 - 41:18)
+No. So you just have the attestation key. And with that attestation key, you just spin up your own fake TEE that passes attestation as a genuine thing.
+
+
+And then you're done, right? Wow.
+
+
+[Anna Rose] (41:19 - 41:23)
+So then, like you said, the only protection then that's left is that you have to get into the data centre.
+
+
+[Daniel Genkin] (41:24 - 41:24)
+Yes.
+
+
+[Anna Rose] (41:24 - 41:32)
+And you have to assume that the data centre operators don't want to do that themselves because they could just pull out your rack and do these things.
+
+
+[Daniel Genkin] (41:32 - 41:39)
+Yeah. So you now change the threat model to my data centre operator is inside my TCB, is inside my trusted computing base.
+
+
+[Anna Rose] (41:39 - 41:39)
+Yeah. Wow.
+
+
+[Daniel Genkin] (41:40 - 41:43)
+Which is, okay, let's be honest about it. It's still pretty good.
+
+
+[Anna Rose] (41:43 - 41:43)
+Yeah.
+
+
+[Daniel Genkin] (41:44 - 41:46)
+But it's not, don't trust anybody.
+
+
+[Anna Rose] (41:46 - 41:48)
+Yeah, yeah. You're still trusting the data centre.
+
+
+[Daniel Genkin] (41:48 - 41:50)
+You're still trusting to at least not do that.
+
+
+[Anna Rose] (41:50 - 41:51)
+Yeah.
+
+
+[Daniel Genkin] (41:51 - 41:55)
+Or you're trusting the data centre not to be subpoenaed to at least not do that.
+
+
+[Anna Rose] (41:55 - 41:56)
+Oh, yeah. True.
+
+
+[Daniel Genkin] (41:57 - 41:59)
+Again, it's still pretty good. It's still pretty interesting.
+
+
+[Anna Rose] (41:59 - 42:00)
+Yeah, yeah.
+
+
+[Daniel Genkin] (42:00 - 42:07)
+But here's a decision that had consequences that we were not quite anticipating that we're going to end up there.
+
+
+[Anna Rose] (42:08 - 42:15)
+I want to understand how mitigation has happened. Go back to the kernel example. Has that been mitigated?
+
+
+Has that been fixed?
+
+
+[Daniel Genkin] (42:16 - 42:18)
+So remember that microcode conversation?
+
+
+[Anna Rose] (42:18 - 42:18)
+Yeah.
+
+
+[Daniel Genkin] (42:19 - 42:22)
+So some of those bugs actually can be fixed in microcode.
+
+
+[Anna Rose] (42:22 - 42:22)
+Okay.
+
+
+[Daniel Genkin] (42:23 - 42:33)
+So when you fix the underlying reason for that bug, you lose the leakage channel, and then you're back to not having the leakage to begin with, and then there is nothing to monitor.
+
+
+[Anna Rose] (42:33 - 42:36)
+Oh, and the bug, the other one was a bug in a CPU.
+
+
+[Daniel Genkin] (42:37 - 42:46)
+It was a bug in a CPU. So I'm assuming they patched that. Okay.
+
+
+So some of it is patchable. Some of it, you can orchestrate the circumstances so that the bug can never be exploitable.
+
+
+[Anna Rose] (42:46 - 42:46)
+Okay.
+
+
+[Daniel Genkin] (42:47 - 43:07)
+Because there are certain things you can patch with microcode. There are certain things you cannot. So if you can do a microcode patch, then you do that.
+
+
+If you can't, you set up the circumstances so that the bug will never be exploitable, and then you buy new hardware. The memory encryption, I don't know if it's a bug, decision cannot be changed.
+
+
+[Anna Rose] (43:07 - 43:08)
+Okay.
+
+
+[Daniel Genkin] (43:09 - 43:11)
+We cannot change the memory encryption engine.
+
+
+[Anna Rose] (43:11 - 43:11)
+Yeah.
+
+
+[Daniel Genkin] (43:11 - 43:13)
+So that's just where we are.
+
+
+[Anna Rose] (43:13 - 43:31)
+Is there, are there any other examples in between there? So you shared like the kernel alone, the kernel affecting, like being able to be used for the bug that was producing a sort of a random, but deterministic number. You described the more recent one, which is like a physical attack.
+
+
+[Daniel Genkin] (43:31 - 43:32)
+Yeah.
+
+
+[Anna Rose] (43:32 - 43:41)
+Is there anything in between? Well, there's plenty. You're always just creating like, how can we get inside this thing?
+
+
+[Daniel Genkin] (43:41 - 43:41)
+Inside the thing.
+
+
+[Anna Rose] (43:41 - 43:46)
+What is every single way, like everything that's being connected to it? That's so cool.
+
+
+[Daniel Genkin] (43:46 - 44:14)
+So there is a bunch of this. Let's see. It always starts from the kernel did something, right?
+
+
+Okay. So I'm going to try to avoid that. I'm going to try to throw this as much of left field as I can.
+
+
+So let's say that you have a bug. And let's say you successfully mitigated a bug. So now attestation keys need to be rotated, right?
+
+
+Because everything prior to bug is compromised, and everything going forward is now, let's assume, clean.
+
+
+[Anna Rose] (44:15 - 44:15)
+Okay.
+
+
+[Daniel Genkin] (44:15 - 44:27)
+Okay. That's awesome. Except one problem.
+
+
+To install the update, to update microcode on client parts, not servers, desktops. Okay. I need a BIOS update.
+
+
+[Anna Rose] (44:28 - 44:28)
+Yeah.
+
+
+[Daniel Genkin] (44:28 - 45:47)
+When was the last time somebody in their right mind updated their BIOS? I guess not often. People don't do that.
+
+
+Yeah. In fact, motherboard vendors sometimes advise you to never do that, because if the update fails, you end up with a bricked motherboard. Oh, whoa.
+
+
+So now let's say that you're a vendor and you have a choice. Either you allow, through attestation, platforms or computers that you know are running old versions of stuff that are broken. Mm-hmm.
+
+
+Because nobody updated the BIOS, and that's most of your clientele. Whoa. Or you piss off your customers by saying, I'm not going to provide that service until you update the BIOS.
+
+
+Okay. Okay. Which might break the motherboard.
+
+
+Which might break the motherboard. Some motherboard vendors are so bad they don't even give you BIOS updates. Oh.
+
+
+So you're going to get non-trivial amount of your customers are going to go like, one, what is this thing? How do I do this? And I can't do this.
+
+
+Yeah. The motherboard vendor didn't support the hardware. Whoa.
+
+
+Where do you go as a vendor? Choose between these two. So here's a very non-technical.
+
+
+I deliberately threw it in a completely different...
+
+
+[Anna Rose] (45:47 - 45:55)
+Yeah. This is more like it just messes up the industry or something, right? This is like an industry attack somehow.
+
+
+[Daniel Genkin] (45:55 - 46:02)
+It messes up the update process. Yeah. Because how are we running updates?
+
+
+The operating system is trusted to install the update.
+
+
+[Anna Rose] (46:02 - 46:02)
+Yeah.
+
+
+[Daniel Genkin] (46:03 - 46:04)
+Well, it's not.
+
+
+[Anna Rose] (46:05 - 46:05)
+Yeah.
+
+
+[Daniel Genkin] (46:05 - 46:08)
+The operating system is not trusted to do anything here.
+
+
+[Anna Rose] (46:08 - 46:08)
+Uh-huh.
+
+
+[Daniel Genkin] (46:09 - 46:38)
+Okay. In particular, it will not install the update. Wow.
+
+
+So what do you do as a vendor, right? Like we'll choose. And most vendors basically went like, we're not going to lose our customers for sake of having TEE security.
+
+
+So we're going to allow it a little. Yeah. The way that this ended up happening is that we would just allow everything under the sun that passes attestation somewhere in some configuration.
+
+
+With the attestation server yelling update required. And it's going to still trust that TEE because they're not going to lose their customers.
+
+
+[Anna Rose] (46:38 - 46:48)
+Whoa. This is when it's on a client side. So this is pre-2021.
+
+
+That's, yeah, that's client side. And I guess it's more for individuals. Like it's for...
+
+
+Yes. Yeah.
+
+
+[Daniel Genkin] (46:48 - 46:55)
+It used to be a mechanism for playing Blu-ray movies. Okay. Like stolen IP.
+
+
+[Anna Rose] (46:55 - 46:56)
+Very specific, yeah.
+
+
+[Daniel Genkin] (46:56 - 46:58)
+Very specific example.
+
+
+[Anna Rose] (46:58 - 46:58)
+Nice.
+
+
+[Daniel Genkin] (46:58 - 47:07)
+Now on the server side, think about it. If you install microcode, but you also need reboot. Okay.
+
+
+Let's reboot the cloud.
+
+
+[Anna Rose] (47:07 - 47:08)
+Yeah, you can.
+
+
+[Daniel Genkin] (47:08 - 47:11)
+Like it's not going to be pleasant. You can, but it's not going to be pleasant.
+
+
+[Anna Rose] (47:12 - 47:12)
+Oh my God.
+
+
+[Daniel Genkin] (47:13 - 47:21)
+Staged releases and you migrate people off machines and you reboot part of it. You can, but it's not going to be pleasant.
+
+
+[Anna Rose] (47:21 - 47:21)
+Yeah.
+
+
+[Daniel Genkin] (47:22 - 47:29)
+It's not a process that you can do often. And guess what? If you reboot machines, some machines never come back up.
+
+
+[Anna Rose] (47:30 - 47:30)
+Yeah.
+
+
+[Daniel Genkin] (47:31 - 47:35)
+You're going to lose hardware. Wow. Okay.
+
+
+So you cannot update the TEE often.
+
+
+[Anna Rose] (47:36 - 47:36)
+Yeah.
+
+
+[Daniel Genkin] (47:36 - 47:51)
+So when there are breaks, it takes a while for the fixes to percolate through because the amount of infrastructure that needs to be pushed through is non-trivial and you need reboots. Again, it's consequences of breaking the model.
+
+
+[Anna Rose] (47:51 - 48:38)
+Yeah. I want to understand. So this is really helpful to sort of go into the details of what a TEE attack really looks like.
+
+
+But I kind of want to understand what is a TEE break and what isn't? Because I feel that every once in a while, we'll see something kind of cross our paths in the ZK community of like, TEE is broken. This one is broken.
+
+
+SGX is broken. The other one is broken. This is sort of the headline.
+
+
+But at the same time, companies continue to use them. Teams continue to advocate for them. And so I'm wondering like, what's the disconnect there?
+
+
+Like, is it that, yes, they're technically broken, but they're super unlikely to be broken? Have there been times when they were more broken? So not all breaks are the same.
+
+
+Yeah.
+
+
+[Daniel Genkin] (48:38 - 48:41)
+So we use the word broken in a very overloaded term.
+
+
+[Anna Rose] (48:41 - 48:42)
+Maybe, yeah.
+
+
+[Daniel Genkin] (48:42 - 48:45)
+Some breaks just give you access pattern leakage.
+
+
+[Anna Rose] (48:45 - 48:49)
+And can you do a lot with that or not really? Yeah, you can. You can.
+
+
+You can, right?
+
+
+[Daniel Genkin] (48:49 - 49:08)
+You can profile. So you cannot extract keys, but you can extract user behaviour. You can profile keystrokes.
+
+
+Like, you can. That has been there since forever. Like, that's not mitigated to this day.
+
+
+CPUs leak like that. There are significant breaks where like, okay, I got the attestation key.
+
+
+[Anna Rose] (49:08 - 49:10)
+Yeah. Then done. Done.
+
+
+That's bad.
+
+
+[Daniel Genkin] (49:11 - 49:15)
+Okay. And there's stuff in between where like, I got data, but not the attestation key.
+
+
+[Anna Rose] (49:15 - 49:15)
+Yeah.
+
+
+[Daniel Genkin] (49:16 - 49:31)
+So the word broken here is used, but what broke? But then more specifically also, what's the threat model? Because in a situation where I'm not going to let the attacker run on that hardware, because I do KYC.
+
+
+[Anna Rose] (49:31 - 49:32)
+Yeah.
+
+
+[Daniel Genkin] (49:32 - 49:56)
+Because I know how I set up my infrastructure. I know how I set up my system. Then, okay, fine.
+
+
+It's technically leaking. But concretely for my use case, good luck getting data out. Yeah.
+
+
+And here's an argument why you can't. And that's often the case. And that's why you see, yes, broken.
+
+
+But also sometimes there's simply no alternative.
+
+
+[Anna Rose] (49:56 - 49:57)
+You have to keep it going there.
+
+
+[Daniel Genkin] (49:58 - 49:58)
+Yeah.
+
+
+[Anna Rose] (49:58 - 50:15)
+Can I ask you about a different hardware element, which may or may not have anything to do with this? Sure. An HSM.
+
+
+Yes. That's plugged into this computer. Can it help with a TEE?
+
+
+It's a different thing, but could you save the attestation somehow there?
+
+
+[Daniel Genkin] (50:16 - 50:22)
+So an HSM is a good example of a TEE that does one thing. One thing, yeah. And nothing more.
+
+
+[Anna Rose] (50:22 - 50:22)
+Yeah.
+
+
+[Daniel Genkin] (50:22 - 50:47)
+Kind of like big and fat example, but that's the example for an HSM. Now, the thing is that you really have to be inside the processor to sign certain states that are related to what the confidential VM is running. Okay.
+
+
+So you cannot have an external device. Yeah. What you can have is a dedicated security core processor inside the processor.
+
+
+Okay. That would handle signing.
+
+
+[Anna Rose] (50:48 - 50:51)
+Okay. And that's not an HSM. It would be something else.
+
+
+[Daniel Genkin] (50:51 - 51:42)
+But it's not an HSM. It would be on the, like, in the actual. Yeah.
+
+
+It's finally going to get what you want, right? The start of the conversation. You can point to the thing, right?
+
+
+And that thing, what it's going to do is it's going to sign this. It's going to just do attestation. It's going to do nothing but attestation.
+
+
+And some designs are like that. Some designs are not. And then if you have a design like that, extracting attestation keys is significantly harder now.
+
+
+Okay. Because it's no longer general purpose software. It doesn't mean there's other things to do, right?
+
+
+So, okay, I can't get your attestation key, but I can get your TLS key. Oh. That you use to negotiate this connection.
+
+
+Okay. Right. And then down the drain we go.
+
+
+So it's all this negotiation about what can you get, what can't you get, and in what scenario.
+
+
+[Anna Rose] (51:42 - 52:06)
+And I think you talked a bit about the threat models because you also have, you have the, your roommate wants access to something on your computer, to there's a nation state that wants access to, like, information on a, like, a big applications database or something like that. Like something that's being used by a lot of people. What would the ultimate break for a TEE be?
+
+
+[Daniel Genkin] (52:07 - 52:28)
+So the worst thing that can happen to a TEE is when you're dumping data outside the TEE, be it attestation or something else. Ooh. And that happens.
+
+
+Then we've had such breaks. We patch them out and we move on. Now, how exploitable is it in that specific scenario where the system that relies on the TEE is deployed, I can't tell you without telling something about the system.
+
+
+[Anna Rose] (52:28 - 52:29)
+Yeah. Okay.
+
+
+[Daniel Genkin] (52:29 - 52:36)
+So we have this version of, I'm going to do the analogy to ciphers, right? AES is broken. Let's pretend AES is broken.
+
+
+[Anna Rose] (52:36 - 52:37)
+Yeah.
+
+
+[Daniel Genkin] (52:37 - 53:17)
+Okay. So now somebody in some situation can see plaintext and ciphertext data and extract the key. But it doesn't mean that this attack, although we declared AES is broken and potentially need to be replaced and we need to embark on this journey, it doesn't mean that tomorrow on that packet that I captured, I can do anything with.
+
+
+And often what you discover is that, yes, TEEs are broken. And yes, we need to patch them. And yes, we need to fix them.
+
+
+But on a lot of systems that are designed properly because of defence in depth, you're still fine for other reasons, for the resilience of the design.
+
+
+[Anna Rose] (53:18 - 53:21)
+And it could still be used for your particular case.
+
+
+[Daniel Genkin] (53:21 - 53:22)
+Yes.
+
+
+[Anna Rose] (53:22 - 53:27)
+Maybe if it's hypersensitive, you don't want to use it. But if it's semi-sensitive, you can. Yeah.
+
+
+[Daniel Genkin] (53:27 - 53:29)
+Again, it's all down to the network.
+
+
+[Anna Rose] (53:29 - 53:46)
+And is there cases for TEEs where, like with some of the cryptography, it's like if you have enough money to run enough compute, you could break it. Is there any equivalent in TEEs? Is there ever a monetary value added to how much it costs to do something?
+
+
+[Daniel Genkin] (53:47 - 54:16)
+So yes and no. With cryptography, you have this version of you have 80-bit security and that security is kind of hard, right? But if you have 56-bit security that does, then OK, now we're talking, right?
+
+
+So TEEs don't behave like that. OK. They behave more like exploit finding.
+
+
+So how much would it cost to find a top team of hackers that are going to go against this CPU and find all the bugs that are in there? There is a monetary value there.
+
+
+[Anna Rose] (54:16 - 54:27)
+Yeah. Right. Maybe an equivalent would be like, how much would it cost to hire moles to work at the data centre to go into this particular server because on this server is something in the TEE that they want.
+
+
+[Daniel Genkin] (54:27 - 54:29)
+It's something that you want. Yes.
+
+
+[Anna Rose] (54:29 - 54:29)
+Yeah. Yes.
+
+
+[Daniel Genkin] (54:30 - 54:39)
+And I don't know, this is outside my expertise, but it is a monetary question and there are plenty of people out there who deal exactly with these sort of problems. Wow.
+
+
+[Anna Rose] (54:40 - 55:28)
+That's interesting. In the last two weeks, we've heard about more and more sort of potential future attacks on cryptography that we use. There is a bit of a hysteria around what to do.
+
+
+And I kind of don't blame people, though, because the messages from the NSA are like, switch to post-quantum immediately. It definitely hints that things are broken. You don't know what's broken, but something might be broken, which is kind of worse because people think everything is broken.
+
+
+Somewhere I see sort of this rumbling of like, let's move it to a TEE for now. Let's put it in not an enclave anymore, but a trusted environment. What do you make of that?
+
+
+Do you think that that is a fair choice? Do you think that's risky? Yeah.
+
+
+As someone who works with these TEEs day in, day out, I want to understand how safe you find them to be.
+
+
+[Daniel Genkin] (55:29 - 55:46)
+I find them as a technology that, if used correctly, helps. I don't like the hype around them of like, they can replace cryptography. They give you an equivalent security guarantee of something being encrypted.
+
+
+I don't like that.
+
+
+[Anna Rose] (55:46 - 55:46)
+OK.
+
+
+[Daniel Genkin] (55:47 - 56:17)
+Is it a helpful technology that, in a lot of cases, makes the attacker's job harder? Yes. Should we have more mature designs because things are going to break?
+
+
+And when they break, you need defence in depth to make sure that if you lose one layer of protection, you'll get another one. Yes, we should. Can TEEs be a big part of it?
+
+
+Yes. Should they? Yes.
+
+
+Do they need to be used correctly with the right trade-offs and with deliberation and rigour? Absolutely.
+
+
+[Anna Rose] (56:18 - 56:18)
+Yeah.
+
+
+[Daniel Genkin] (56:18 - 56:26)
+Is it a cure-all, replacing everything with a TEE. Absolutely no. OK.
+
+
+It's one more tool in the trade.
+
+
+[Anna Rose] (56:27 - 56:27)
+Yeah.
+
+
+[Daniel Genkin] (56:27 - 56:54)
+And all those breaks and all these accelerations that we're seeing just made the trade that much harder. Yeah. And that much more fun.
+
+
+OK. But because we don't understand. But it's a tool in a toolbox.
+
+
+And just like any tool, none of them is a perfect solution to anything. They should be used by trained professionals the right way with deliberation and rigour to weigh the trade-offs and risks. Do they help?
+
+
+Usually they do.
+
+
+[Anna Rose] (56:54 - 57:24)
+I actually asked at some point last week on Twitter what the impact on TEEs some of these breaks or findings could have. And one of the things that was brought up was that the attestation is actually using something called P-256 or P-384. Yep.
+
+
+And that these might not be strong enough. What do you make of that? Is that something that you think future TEEs...
+
+
+And actually, I don't even know who does this. Who designs the attestation cryptography?
+
+
+[Daniel Genkin] (57:24 - 57:29)
+So the TEE attestation protocol is just like any protocol uses crypto.
+
+
+[Anna Rose] (57:29 - 57:30)
+Yeah.
+
+
+[Daniel Genkin] (57:30 - 57:47)
+Using good old cryptography to do digital signatures. Once you start undermining foundations of P-256 and P-384, it is affected just like anything else that uses these curves. It is, you can think about it for the purpose of this conversation just like another piece of software.
+
+
+[Anna Rose] (57:48 - 57:53)
+If it was like broken or accessed, that would give you the attestation key again.
+
+
+[Daniel Genkin] (57:53 - 58:06)
+Yes. That would be a direct attack on TEEs. Now, honestly, if somebody managed to break P-256, TEEs is going to be the last thing on my list about what is going to happen.
+
+
+[Anna Rose] (58:06 - 58:14)
+OK. But the second part of that question was who is deciding which cryptography is used for the attestation?
+
+
+[Daniel Genkin] (58:14 - 58:14)
+The hardware vendors.
+
+
+[Anna Rose] (58:15 - 58:23)
+So it's the hardware vendors. Are they then also going to feel pressure, you think, to be post-quantum? Yes.
+
+
+And so that would be updated in the next versioning, I guess?
+
+
+[Daniel Genkin] (58:23 - 58:44)
+That's their choice whenever they decide to make this update. It's going to break things. It's a non-trivial engineering step.
+
+
+When they decide that that's the right thing for them, they will be updated. It is updatable usually. And yeah, that protocol is affected just like anybody else that uses these curves.
+
+
+[Anna Rose] (58:45 - 58:50)
+Is this update similar to the BIOS thing you said? Would it possibly break as much as that?
+
+
+[Daniel Genkin] (58:52 - 59:09)
+So now that we moved to servers, we no longer need BIOS because servers are designed to take updates on the fly. So the situation is a bit easier. What do they need to update exactly on the mechanics?
+
+
+Very much difference between the hardware providers.
+
+
+[Anna Rose] (59:10 - 59:10)
+I see.
+
+
+[Daniel Genkin] (59:10 - 59:27)
+It's different. And it's significantly more transparent to the customers because it's servers. We have live migrations.
+
+
+We have high availability devices in the sense of the whole thing is designed what happened if a server crashed. So it's better.
+
+
+[Anna Rose] (59:28 - 59:28)
+It's better now.
+
+
+[Daniel Genkin] (59:28 - 59:44)
+Just because we've understood that you can't be that fragile when you change the model. When your update provider is not trusted, life is not that good. It's a lesson.
+
+
+It's a lesson. And it's not a lesson that you would learn unless you actually try it out.
+
+
+[Anna Rose] (59:45 - 59:53)
+Yeah. Something that I had actually meant to ask you earlier in the interview is what are the different kinds of TEEs? You mentioned SGX.
+
+
+[Daniel Genkin] (59:53 - 59:53)
+Yes.
+
+
+[Anna Rose] (59:53 - 59:57)
+Are there more coming online? How many are there?
+
+
+[Daniel Genkin] (59:57 - 1:00:13)
+So there is SGX. Yeah. There is SEV.
+
+
+Yeah. There is TDE. So that's an AMD product.[b]
+
+
+There is TDX, which is an Intel product. TDX. Yeah.
+
+
+Yes. So SGX used to have enclaves. SEV and TDX do virtual machines.
+
+
+[Anna Rose] (1:00:14 - 1:00:14)
+OK.
+
+
+[Daniel Genkin] (1:00:14 - 1:00:20)
+There is a Nitro, which is Amazon's product for also virtual machines.
+
+
+[Anna Rose] (1:00:20 - 1:00:25)
+And that's just on AWS? Like you would just buy it through that? Do they only use it internally?
+
+
+[Daniel Genkin] (1:00:26 - 1:00:26)
+Yes.
+
+
+[Anna Rose] (1:00:26 - 1:00:26)
+OK.
+
+
+[Daniel Genkin] (1:00:26 - 1:00:40)
+It's an AWS product that is only available at AWS. And then there is a TrustZone, which is inside of phones. OK.
+
+
+That's just top of head. I'm sure there's more missing. OK.
+
+
+[Anna Rose] (1:00:40 - 1:00:50)
+Cool. Well, that's helpful. Do you think that in doing the analysis and the...
+
+
+Actually, do you call what you're doing cryptanalysis? No, we call it side channels. Side channel.
+
+
+[Daniel Genkin] (1:00:50 - 1:00:52)
+Yeah. What I do is side channel research.
+
+
+[Anna Rose] (1:00:52 - 1:01:13)
+Side channels. So in side channel research. You sort of hinted at this at the beginning of the episode.
+
+
+But is AI helping you? Like, are you able to use it in any way? Because I thought when you talked about this like noisy, like electrical charges, like wouldn't AI be really good at finding the patterns?
+
+
+I'm surprised you sort of thought it wasn't.
+
+
+[Daniel Genkin] (1:01:13 - 1:01:30)
+So AI is good at automating certain tasks. AI is very helpful at a lot of engineering that has to be done to make sure that things are the way that we need them as attackers. I need a kernel module that is going to orchestrate timings just like I would like them.
+
+
+[Anna Rose] (1:01:30 - 1:01:31)
+It can make that.
+
+
+[Daniel Genkin] (1:01:31 - 1:02:03)
+Yeah. There is a lot of traditional software engineering that goes into these attacks that is now greatly simplified because of the emergence of AI. That's a paradigm change that affects us just like it affects every software engineer.
+
+
+A wonderful research area is what can AI do to replace the attacking skills? We don't know yet. That is an answer.
+
+
+That is a very big question.
+
+
+[Anna Rose] (1:02:03 - 1:02:07)
+Like the skills that you have, you mean? Like the coming up with a hypothesis.
+
+
+[Daniel Genkin] (1:02:07 - 1:02:23)
+Or that my groups, my students have, right. What AI can do to automate that is a fascinating question. That's where the bleeding edge of science is right now.
+
+
+It's like some aspect of science. We don't know.
+
+
+[Anna Rose] (1:02:24 - 1:02:28)
+Yeah. Is that something you're focused on or you're just sort of paying attention to?
+
+
+[Daniel Genkin] (1:02:29 - 1:02:44)
+No. So we're not only doing that, but we're also looking at that. Oh, you are.
+
+
+It's the kind of thing where you have to. Yeah. Just like we embraced, like most software engineers, we embrace AI to help me build this thing.
+
+
+[Anna Rose] (1:02:45 - 1:02:45)
+Yeah.
+
+
+[Daniel Genkin] (1:02:45 - 1:02:59)
+Right. Help me build this primitive, this attacker tool. What can AI do to do the core skills of a side channel adversary?
+
+
+It's a fascinating question. We don't know.
+
+
+[Anna Rose] (1:03:00 - 1:03:00)
+Interesting.
+
+
+[Daniel Genkin] (1:03:01 - 1:03:13)
+It's also a bit hard to do because it's not the AI that is commonly available, right? If you were to ask Claude to do a side channel attack, the thing would politely refuse. Just like it will refuse to do cryptanalysis these days.
+
+
+[Anna Rose] (1:03:14 - 1:03:14)
+Yeah.
+
+
+[Daniel Genkin] (1:03:15 - 1:03:26)
+So we're kind of in the same boat. So the question that you're asking, what can AI do for side channels in terms of core adversarial skills is almost the same question as what can AI do for cryptanalysis?
+
+
+[Anna Rose] (1:03:26 - 1:03:30)
+Which right now is only if you're in the lab. Yeah.
+
+
+[Daniel Genkin] (1:03:30 - 1:03:33)
+Probably is a lot. And we don't know where the boundaries.
+
+
+[Anna Rose] (1:03:33 - 1:04:01)
+Wow. Cool. Daniel, thank you so much for coming on the show and sharing with us how TEEs actually work, where they actually live, that they're actually not a little black box sitting on the motherboard.
+
+
+Yeah. I really appreciate you walking through the attacks, sort of the state of the art. This has been really helpful.
+
+
+Thank you so much. Thank you so much for having me. All right.
+
+
+I want to say thank you to the podcast team, Henrik, Rachel and Tanya, and to our listeners. Thanks for listening.
+[a]Fact check: signatures are verified with Intel's (or AMD's) public key, not the private key. Left as spoken; consider a [sic] or editor's note.
+[b]Check with the show: 'TDE' isn't a TEE product name. SEV (and SEV-SNP) is AMD's and TDX is Intel's, so this is probably a mis-hearing or a false start. Possibly 'SEV-SNP'.
